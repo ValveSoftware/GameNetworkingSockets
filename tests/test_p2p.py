@@ -240,7 +240,7 @@ _SRV_INT  = '127.0.1.2'    # server internal address behind NAT
 _CLI_INT  = '127.0.2.2'    # client internal address behind NAT
 _SRV_INT2 = '127.0.3.2'    # second server internal address
 _CLI_INT2 = '127.0.4.2'    # second client internal address
-_DEAD_INT = '127.0.9.2'    # address used for disabled adapters
+_DEAD_INT = '127.0.9.2'    # address used for disconnected adapters
 _CLI_SAME_LAN = '127.0.1.3' # client on the same /24 private LAN as _SRV_INT
 
 # Mock network address constants -- IPv6
@@ -348,8 +348,8 @@ def _nat( internal, gateway, nat_type ):
     # Gateway must be declared before the adapter that uses it
     return [ '--mock-gateway', gateway, '--mock-nat', nat_type, '--mock-adapter', internal ]
 
-def _disabled_adapter( ip ):
-    return [ '--mock-adapter', ip, '--mock-disabled' ]
+def _disconnected_adapter( ip ):
+    return [ '--mock-adapter', ip, '--mock-link', 'disconnected' ]
 
 def _slow_nat( internal, gateway, nat_type, latency_ms ):
     return [ '--mock-gateway', gateway, '--mock-nat', nat_type, '--mock-adapter', internal, '--mock-latency', str(latency_ms) ]
@@ -671,18 +671,19 @@ CLIENT_SERVER_TEST_CASES = [
       'udp', 1, _CTR_DIRECT,
       ( _CAND_NAT_TURN, _CAND_NAT_TURN ) ),
 
-    # Disabled adapter: verify connection still succeeds when one adapter is down.
-    # The disabled adapter contributes no candidates.
-    ( 'server has disabled second adapter',
-      [ '--mock-adapter', _SRV_GW ] + _disabled_adapter( _DEAD_INT ),
+    # Disconnected adapter: verify connection still succeeds when one adapter silently
+    # drops everything.  It offers a host candidate, but STUN and TURN never answer,
+    # so it gets no srflx or relay candidate.
+    ( 'server has disconnected second adapter',
+      [ '--mock-adapter', _SRV_GW ] + [ '--mock-gateway', _SRV_GW2 ] + _disconnected_adapter( _DEAD_INT ),
       _nat( _CLI_INT, _CLI_GW, 'full-cone' ),
       'udp', 1, _CTR_DIRECT,
-      ( _CAND_DIRECT_TURN, _CAND_NAT_TURN ) ),
-    ( 'client has disabled second adapter',
+      ( {'host': 2, 'relay': 1}, _CAND_NAT_TURN ) ),
+    ( 'client has disconnected second adapter',
       [ '--mock-adapter', _SRV_GW ],
-      _nat( _CLI_INT, _CLI_GW, 'full-cone' ) + _disabled_adapter( _DEAD_INT ),
+      _nat( _CLI_INT, _CLI_GW, 'full-cone' ) + _disconnected_adapter( _DEAD_INT ),
       'udp', 1, _CTR_DIRECT,
-      ( _CAND_DIRECT_TURN, _CAND_NAT_TURN ) ),
+      ( _CAND_DIRECT_TURN, {'host': 2, 'srflx': 1, 'relay': 1} ) ),
 
     # Multi-adapter with latency: fast public adapter + slow NATd adapter.
     # ICE should prefer the low-latency host-to-host path.  Both public adapters

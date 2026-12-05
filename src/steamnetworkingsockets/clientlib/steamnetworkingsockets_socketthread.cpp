@@ -1795,6 +1795,20 @@ static CRawUDPSocketImpl *OpenRawUDPSocketInternal( CRecvPacketCallback callback
 // Config supplied by TEST_mocknetwork_init(); valid when TEST_mocknetwork_active == true
 static TEST_mocknetwork_config_t s_mockNetworkConfig;
 
+// Time TEST_mocknetwork_init was called.  Link schedules are relative to this.
+static SteamNetworkingMicroseconds s_usecMockNetworkStart;
+
+// Entry of a link schedule that is in effect right now
+template <typename T>
+static const T &MockScheduleCurrentEntry( const std::vector<T> &vecSchedule )
+{
+	SteamNetworkingMicroseconds usecElapsed = SteamNetworkingSockets_GetLocalTimestamp() - s_usecMockNetworkStart;
+	int idx = (int)vecSchedule.size() - 1;
+	while ( vecSchedule[ idx ].m_usecWhen > usecElapsed )
+		--idx;
+	return vecSchedule[ idx ];
+}
+
 // Third octet identifies the network in 127.0.X.Y addressing.
 // Third octet = 100 means public/gateway network (127.0.100.x)
 const uint32 k_nMockPublicIPv4Net = (100 << 8);
@@ -1840,8 +1854,10 @@ public:
 		if ( !m_pSockLocal )
 			return false;
 
-		// Drop all packets if this interface is disabled
-		if ( !m_ifaceConfig.m_bEnabled )
+		TEST_mocknetwork_link_state eLinkState = GetLinkState();
+		if ( eLinkState == TEST_mocknetwork_link_state::Down )
+			return false;
+		if ( eLinkState == TEST_mocknetwork_link_state::Disconnected )
 			return true;
 
 		// Simulate packet loss on this interface
@@ -1873,7 +1889,7 @@ public:
 			if ( net_local == net_remote )
 			{
 				// Same LAN -- send directly with interface latency only (no gateway involved)
-				return SendDelayed( m_pSockLocal, nChunks, pChunks, adrTo, ecn, m_ifaceConfig.m_nSendLatencyMS );
+				return SendDelayed( m_pSockLocal, nChunks, pChunks, adrTo, ecn, GetSendLatencyMS() );
 			}
 		}
 		else if ( adrTo.GetType() == k_EIPTypeV6 )
@@ -1894,7 +1910,7 @@ public:
 			if ( net_local == net_remote )
 			{
 				// Same LAN -- send directly
-				return SendDelayed( m_pSockLocal, nChunks, pChunks, adrTo, ecn, m_ifaceConfig.m_nSendLatencyMS );
+				return SendDelayed( m_pSockLocal, nChunks, pChunks, adrTo, ecn, GetSendLatencyMS() );
 			}
 		}
 
@@ -1923,11 +1939,15 @@ protected:
 	CUDPSocketMock( const TEST_mocknetwork_interface_t &ifaceConfig, const TEST_mocknetwork_gateway_t *pGatewayConfig )
 		: m_ifaceConfig( ifaceConfig ), m_pGatewayConfig( pGatewayConfig ) {}
 
+	// Link conditions in effect right now
+	TEST_mocknetwork_link_state GetLinkState() const { return MockScheduleCurrentEntry( m_ifaceConfig.m_vecLinkState ).m_eState; }
+	int GetSendLatencyMS() const { return MockScheduleCurrentEntry( m_ifaceConfig.m_vecSendLatency ).m_nSendLatencyMS; }
+
 	// Total one-way latency for packets going to the public internet via this interface.
 	// Sums interface send latency + gateway internal latency (VPN tunnel) + gateway external latency (WAN).
 	int GetPublicSendLatencyMS() const
 	{
-		int ms = m_ifaceConfig.m_nSendLatencyMS;
+		int ms = GetSendLatencyMS();
 		if ( m_pGatewayConfig )
 			ms += m_pGatewayConfig->m_nInternalLatencyMS + m_pGatewayConfig->m_nExternalLatencyMS;
 		return ms;
@@ -1947,6 +1967,8 @@ protected:
 	void DispatchExternalPacket( const RecvPktInfo_t &info )
 	{
 		if ( !m_userCallback.m_fnCallback )
+			return;
+		if ( GetLinkState() != TEST_mocknetwork_link_state::Good )
 			return;
 		if ( m_pGatewayConfig && m_pGatewayConfig->m_nInternalLatencyMS > 0 )
 		{
@@ -1990,7 +2012,7 @@ protected:
 private:
 	static void StaticRecvInternalPacketThunk( const RecvPktInfo_t &info, CUDPSocketMock *pSelf )
 	{
-		if ( !pSelf->m_ifaceConfig.m_bEnabled )
+		if ( pSelf->GetLinkState() != TEST_mocknetwork_link_state::Good )
 			return;
 		// Fix up m_pSock to point to this mock socket, not the internal one, so replies route correctly
 		RecvPktInfo_t fixedInfo = info;
@@ -2008,7 +2030,7 @@ public:
 
 	virtual bool BCreateNATAndSend( int nChunks, const iovec *pChunks, const netadr_t &adrTo, int ecn ) override
 	{
-		return SendDelayed( m_pSockLocal, nChunks, pChunks, adrTo, ecn, m_ifaceConfig.m_nSendLatencyMS );
+		return SendDelayed( m_pSockLocal, nChunks, pChunks, adrTo, ecn, GetSendLatencyMS() );
 	}
 };
 
@@ -4126,22 +4148,19 @@ bool GetLocalAddresses( CUtlVector<LocalAddress_t> *pAddrs )
 	{
 		for ( const TEST_mocknetwork_interface_t &iface : s_mockNetworkConfig.m_vecInterfaces )
 		{
-			if ( iface.m_bEnabled )
+			LocalAddress_t &entry = *pAddrs->AddToTailGetPtr();
+			entry.m_addr = iface.m_ip;
 			{
-				LocalAddress_t &entry = *pAddrs->AddToTailGetPtr();
-				entry.m_addr = iface.m_ip;
-				{
-					// Private mock LANs get a prefix length (/24 for IPv4, /112 for IPv6) so
-					// IsRemoteAddressOnLocalSubnet can detect same-LAN peers.
-					// Public mock addresses get 0 (no local subnet).
-					int nClassify = ClassifyIP( iface.m_ip );
-					if ( nClassify & k_nIPClassify_Public )
-						entry.m_nPrefixLen = 0;
-					else if ( nClassify & k_nIPClassify_IPv4 )
-						entry.m_nPrefixLen = 24;
-					else
-						entry.m_nPrefixLen = 112;
-				}
+				// Private mock LANs get a prefix length (/24 for IPv4, /112 for IPv6) so
+				// IsRemoteAddressOnLocalSubnet can detect same-LAN peers.
+				// Public mock addresses get 0 (no local subnet).
+				int nClassify = ClassifyIP( iface.m_ip );
+				if ( nClassify & k_nIPClassify_Public )
+					entry.m_nPrefixLen = 0;
+				else if ( nClassify & k_nIPClassify_IPv4 )
+					entry.m_nPrefixLen = 24;
+				else
+					entry.m_nPrefixLen = 112;
 			}
 		}
 		return true;
@@ -4357,6 +4376,7 @@ void TEST_mocknetwork_init( const TEST_mocknetwork_config_t &config )
 	AssertMsg( !TEST_mocknetwork_active, "TEST_mocknetwork_init called twice" );
 	AssertMsg( !config.m_vecInterfaces.empty(), "Mock network must have at least one interface" );
 	s_mockNetworkConfig = config;
+	s_usecMockNetworkStart = SteamNetworkingSockets_GetLocalTimestamp();
 	TEST_mocknetwork_active = true;
 
 	SpewMsg( "Mock network active.\n" );
@@ -4377,21 +4397,36 @@ void TEST_mocknetwork_init( const TEST_mocknetwork_config_t &config )
 	}
 	for ( const TEST_mocknetwork_interface_t &iface : config.m_vecInterfaces )
 	{
-		if ( iface.m_bEnabled )
-		{
-			if ( iface.m_iGateway >= 0 )
-				SpewMsg( "  Adapter: %s  gw[%d]  latency=%dms  loss=%d%%\n",
-					SteamNetworkingIPAddrRender( iface.m_ip, false ).c_str(),
-					iface.m_iGateway, iface.m_nSendLatencyMS, iface.m_nSendLossPct );
-			else
-				SpewMsg( "  Adapter: %s  (public)  latency=%dms  loss=%d%%\n",
-					SteamNetworkingIPAddrRender( iface.m_ip, false ).c_str(),
-					iface.m_nSendLatencyMS, iface.m_nSendLossPct );
-		}
+		if ( iface.m_iGateway >= 0 )
+			SpewMsg( "  Adapter: %s  gw[%d]  loss=%d%%\n",
+				SteamNetworkingIPAddrRender( iface.m_ip, false ).c_str(),
+				iface.m_iGateway, iface.m_nSendLossPct );
 		else
+			SpewMsg( "  Adapter: %s  (public)  loss=%d%%\n",
+				SteamNetworkingIPAddrRender( iface.m_ip, false ).c_str(),
+				iface.m_nSendLossPct );
+
+		AssertMsg( !iface.m_vecLinkState.empty() && iface.m_vecLinkState[0].m_usecWhen == 0, "First link state entry must start at time 0" );
+		for ( int i = 0; i < (int)iface.m_vecLinkState.size(); ++i )
 		{
-			SpewMsg( "  Adapter: %s  (DISABLED)\n",
-				SteamNetworkingIPAddrRender( iface.m_ip, false ).c_str() );
+			const TEST_mocknetwork_link_state_entry_t &entry = iface.m_vecLinkState[i];
+			AssertMsg( i == 0 || iface.m_vecLinkState[i-1].m_usecWhen < entry.m_usecWhen, "Link state entries must be sorted by time" );
+			const char *pszState = "???";
+			switch ( entry.m_eState )
+			{
+				case TEST_mocknetwork_link_state::Good:         pszState = "good"; break;
+				case TEST_mocknetwork_link_state::Down:         pszState = "down"; break;
+				case TEST_mocknetwork_link_state::Disconnected: pszState = "disconnected"; break;
+			}
+			SpewMsg( "    link @%.3fs: %s\n", entry.m_usecWhen * 1e-6, pszState );
+		}
+
+		AssertMsg( !iface.m_vecSendLatency.empty() && iface.m_vecSendLatency[0].m_usecWhen == 0, "First latency entry must start at time 0" );
+		for ( int i = 0; i < (int)iface.m_vecSendLatency.size(); ++i )
+		{
+			const TEST_mocknetwork_send_latency_entry_t &entry = iface.m_vecSendLatency[i];
+			AssertMsg( i == 0 || iface.m_vecSendLatency[i-1].m_usecWhen < entry.m_usecWhen, "Latency entries must be sorted by time" );
+			SpewMsg( "    latency @%.3fs: %dms\n", entry.m_usecWhen * 1e-6, entry.m_nSendLatencyMS );
 		}
 	}
 }

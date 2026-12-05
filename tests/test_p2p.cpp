@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 #include <cmath>
+#include <algorithm>
 
 
 #include <steam/steamnetworkingsockets.h>
@@ -84,9 +85,14 @@ void PrintUsage()
 		"  --mock-adapter <ip>                 Add a mock network adapter (repeatable).\n"
 		"                                        Assigned to the most recently declared gateway,\n"
 		"                                        or public (no NAT) if no gateway declared yet.\n"
-		"  --mock-latency <ms>                 One-way send latency for the last --mock-adapter.\n"
+		"  --mock-latency <ms>[@<sec>],...     One-way send latency for the last --mock-adapter.\n"
+		"  --mock-link <state>[@<sec>],...     Link state for the last --mock-adapter: good (default),\n"
+		"                                        down (sends fail), disconnected (packets dropped).\n"
+		"                                        @<sec> makes an item take effect that many seconds\n"
+		"                                        after startup.  Example: --mock-link down@10,good@17\n"
+		"                                        Link and latency are separate schedules; times must\n"
+		"                                        increase within each.\n"
 		"  --mock-loss <pct>                   Outbound packet loss %% for subsequently added adapters.\n"
-		"  --mock-disabled                     Mark the last --mock-adapter as down.\n"
 		"  --mock-gateway <ip>                 Declare a NAT gateway with this public IP.\n"
 		"                                        Subsequent --mock-adapters are assigned to it.\n"
 		"  --mock-nat <type>                   NAT type for last gateway: full-cone (default),\n"
@@ -398,6 +404,37 @@ int main( int argc, const char **argv )
 			if ( !x.ParseString( pszArg ) )
 				TEST_Fatal( "'%s' is not a valid identity string", pszArg );
 		};
+#ifdef STEAMNETWORKINGSOCKETS_ENABLE_MOCK
+		// Parse a comma-separated list of "<value>[@<sec>]" items into a schedule of the
+		// last --mock-adapter.  For each item, get the schedule entry for that time (adding
+		// one if the last entry starts earlier), and call fnApply( entry, value ).
+		auto ParseMockSchedule = [&]( auto *pVecSchedule, auto fnApply ) {
+			const char *pszArg = GetArg();
+			const char *pszItem = pszArg;
+			for (;;)
+			{
+				const char *pszEnd = strchr( pszItem, ',' );
+				if ( !pszEnd )
+					pszEnd = pszItem + strlen( pszItem );
+				const char *pszAt = std::find( pszItem, pszEnd, '@' );
+				std::string sValue( pszItem, pszAt );
+				SteamNetworkingMicroseconds usecWhen = 0;
+				if ( pszAt < pszEnd )
+					usecWhen = SteamNetworkingMicroseconds( atof( pszAt + 1 ) * 1e6 );
+				if ( usecWhen < pVecSchedule->back().m_usecWhen )
+					TEST_Fatal( "%s %s: times must increase", pszSwitch, pszArg );
+				if ( usecWhen > pVecSchedule->back().m_usecWhen )
+				{
+					pVecSchedule->push_back( pVecSchedule->back() );
+					pVecSchedule->back().m_usecWhen = usecWhen;
+				}
+				fnApply( &pVecSchedule->back(), sValue );
+				if ( *pszEnd == '\0' )
+					break;
+				pszItem = pszEnd + 1;
+			}
+		};
+#endif
 
 		if ( !strcmp( pszSwitch, "--identity-local" ) )
 			ParseIdentity( identityLocal );
@@ -513,17 +550,30 @@ int main( int argc, const char **argv )
 		{
 			if ( mockConfig.m_vecInterfaces.empty() )
 				TEST_Fatal( "--mock-latency must follow --mock-adapter" );
-			mockConfig.m_vecInterfaces.back().m_nSendLatencyMS = atoi( GetArg() );
+			ParseMockSchedule( &mockConfig.m_vecInterfaces.back().m_vecSendLatency,
+				[]( TEST_mocknetwork_send_latency_entry_t *pEntry, const std::string &sValue ) {
+					pEntry->m_nSendLatencyMS = atoi( sValue.c_str() );
+				} );
+		}
+		else if ( !strcmp( pszSwitch, "--mock-link" ) )
+		{
+			if ( mockConfig.m_vecInterfaces.empty() )
+				TEST_Fatal( "--mock-link must follow --mock-adapter" );
+			ParseMockSchedule( &mockConfig.m_vecInterfaces.back().m_vecLinkState,
+				[]( TEST_mocknetwork_link_state_entry_t *pEntry, const std::string &sValue ) {
+					if ( sValue == "good" )
+						pEntry->m_eState = TEST_mocknetwork_link_state::Good;
+					else if ( sValue == "down" )
+						pEntry->m_eState = TEST_mocknetwork_link_state::Down;
+					else if ( sValue == "disconnected" )
+						pEntry->m_eState = TEST_mocknetwork_link_state::Disconnected;
+					else
+						TEST_Fatal( "Invalid --mock-link '%s'. Expected: good, down, disconnected", sValue.c_str() );
+				} );
 		}
 		else if ( !strcmp( pszSwitch, "--mock-loss" ) )
 		{
 			nCurrentMockLoss = atoi( GetArg() );
-		}
-		else if ( !strcmp( pszSwitch, "--mock-disabled" ) )
-		{
-			if ( mockConfig.m_vecInterfaces.empty() )
-				TEST_Fatal( "--mock-disabled must follow --mock-adapter" );
-			mockConfig.m_vecInterfaces.back().m_bEnabled = false;
 		}
 #endif
 		else if ( !strcmp( pszSwitch, "--help" ) || !strcmp( pszSwitch, "-h" ) )

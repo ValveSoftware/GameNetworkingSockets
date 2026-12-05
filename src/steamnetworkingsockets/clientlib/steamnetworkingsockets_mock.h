@@ -48,6 +48,34 @@ struct TEST_mocknetwork_gateway_t
 	int m_nExternalLatencyMS = 0;
 };
 
+enum class TEST_mocknetwork_link_state
+{
+	// Normal operation
+	Good,
+
+	// Sends fail immediately (return false).  Nothing is received.
+	Down,
+
+	// Sends appear to succeed, but packets are silently dropped.  Nothing is received.
+	Disconnected,
+};
+
+// Schedule entries for an interface.  Each is in effect from m_usecWhen (relative to
+// TEST_mocknetwork_init) until the next entry in the same schedule.
+struct TEST_mocknetwork_link_state_entry_t
+{
+	SteamNetworkingMicroseconds m_usecWhen = 0;
+	TEST_mocknetwork_link_state m_eState = TEST_mocknetwork_link_state::Good;
+};
+struct TEST_mocknetwork_send_latency_entry_t
+{
+	SteamNetworkingMicroseconds m_usecWhen = 0;
+
+	// Artificial one-way latency applied to every outbound packet on this interface.
+	// Models local link quality (e.g. WiFi jitter vs Ethernet).
+	int m_nSendLatencyMS = 0;
+};
+
 struct TEST_mocknetwork_interface_t
 {
 	SteamNetworkingIPAddr m_ip; // local IP to bind on; port must be zero
@@ -57,16 +85,14 @@ struct TEST_mocknetwork_interface_t
 	// 127.0.100.x range.
 	int m_iGateway = -1;
 
-	// Artificial one-way latency applied to every outbound packet on this interface.
-	// Models local link quality (e.g. WiFi jitter vs Ethernet).
-	int m_nSendLatencyMS = 0;
+	// Link conditions over time.  Each schedule is sorted by m_usecWhen, and its first
+	// entry has m_usecWhen=0.  The two schedules are independent.
+	std::vector<TEST_mocknetwork_link_state_entry_t> m_vecLinkState = { TEST_mocknetwork_link_state_entry_t() };
+	std::vector<TEST_mocknetwork_send_latency_entry_t> m_vecSendLatency = { TEST_mocknetwork_send_latency_entry_t() };
 
 	// Percentage of outbound packets to silently drop (0-100).
 	// Models a lossy link; applies before the latency queue.
 	int m_nSendLossPct = 0;
-
-	// If false, the interface is "down": no packets are sent or received.
-	bool m_bEnabled = true;
 };
 
 struct TEST_mocknetwork_config_t
