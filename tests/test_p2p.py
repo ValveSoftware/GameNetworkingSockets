@@ -685,6 +685,18 @@ CLIENT_SERVER_TEST_CASES = [
       'udp', 1, _CTR_DIRECT,
       ( _CAND_DIRECT_TURN, {'host': 2, 'srflx': 1, 'relay': 1} ) ),
 
+    # Link goes down mid-run (#463).  The server reflexive keepalive to the STUN server
+    # fires every 15s, so the one at ~15s fails to send.  A failed keepalive must not
+    # immediately retry, or it spins on the failing send.  The link comes back before
+    # the connection times out, so the connection should survive.
+    ( 'client link down 10s-17s (STUN keepalive must not spin)',
+      [ '--mock-adapter', _SRV_GW, '--ticks', '400' ],
+      _nat( _CLI_INT, _CLI_GW, 'full-cone' ) + [ '--mock-link', 'down@10,good@17', '--ticks', '400' ],
+      'udp', 1,
+      { 'binding_req_send': (0, 200) },
+      None,
+      dict( timeout_sec=35 ) ),
+
     # Multi-adapter with latency: fast public adapter + slow NATd adapter.
     # ICE should prefer the low-latency host-to-host path.  Both public adapters
     # are on 127.0.100.x (not a private subnet) so the route is 'udp', not 'local'.
