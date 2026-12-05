@@ -2344,13 +2344,19 @@ void CSteamNetworkingICESession::STUNRequestCallback_ServerReflexiveKeepAlive( c
         return;
     }
 
-    // Timed out -- try the next STUN server (cycling through the list).
-    if ( m_vecSTUNServers.empty() )
+    // Timed out, or failed to send.  Switch to the next STUN server (cycling through the list).
+    if ( m_vecSTUNServers.empty() ) // should not actually be possible
         return;
 
     const int nSTUNServerIdx = std::max( 0, index_of( m_vecSTUNServers, info.m_pRequest->m_remoteAddr ) );
     const int nNextSTUNServerIdx = ( nSTUNServerIdx + 1 ) % len( m_vecSTUNServers );
-    pIntf->QueueBindRequest( m_vecSTUNServers[ nNextSTUNServerIdx ], &CSteamNetworkingICESession::STUNRequestCallback_ServerReflexiveKeepAlive, m_nEncoding );
+    pIntf->m_addrSTUNServer = m_vecSTUNServers[ nNextSTUNServerIdx ];
+
+    // If the last send attempt failed, wait for the next keepalive.  Retrying now would
+    // probably fail again immediately, and we would spin.  If it timed out, retry now.
+    if ( info.m_pRequest->m_usecLastSentTime == 0 )
+        return;
+    pIntf->QueueBindRequest( pIntf->m_addrSTUNServer, &CSteamNetworkingICESession::STUNRequestCallback_ServerReflexiveKeepAlive, m_nEncoding );
 }
 
 void CSteamNetworkingICESession::UpdateKeepalive( ICESessionInterface *pIntf )
