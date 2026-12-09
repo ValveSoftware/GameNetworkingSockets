@@ -117,6 +117,12 @@ namespace SteamNetworkingSocketsLib {
         // new CreatePermission sweep is needed.
         int m_nTURNPermissionRevision = 0;
 
+        // When to send CreatePermission again for the permissions we already hold.
+        // A permission expires 5 minutes after the last CreatePermission that named
+        // it, no matter how much traffic it carries (RFC 5766 section 8).  Zero means
+        // no CreatePermission has succeeded yet.
+        SteamNetworkingMicroseconds m_usecPermissionRefreshAfter = 0;
+
         /// Send a packet through this interface to the destination remote address.
         /// If relay address is non-zero, send via Send Indication to the TURN server
         bool SendPacketGather( int nChunks, const iovec *pChunks, int cbPayload, const netadr_t &addrPeer, const netadr_t &addrRelay );

@@ -22,6 +22,10 @@ STUN_MAGIC_COOKIE = 0x2112A442
 # A Refresh with LIFETIME=0 immediately releases the allocation.
 TURN_DEFAULT_LIFETIME = 600  # seconds (overridden by --allocation-lifetime)
 
+# Permissions expire this long after the last CreatePermission that named the peer,
+# no matter how much traffic they carry (RFC 5766 section 8).
+TURN_PERMISSION_LIFETIME = 300  # seconds (overridden by --permission-lifetime)
+
 # Long-term credential auth (RFC 5766 §10).  None = no auth required.
 _g_turn_realm    = None
 _g_turn_nonce    = None  # random bytes, generated at startup; hex-encoded for wire
@@ -64,7 +68,7 @@ class Allocation:
         self.relay_port   = relay_port
         self.server_sock  = server_sock   # server socket to reply on
         self.client_addr  = client_addr   # (ip, port) of TURN client
-        self.permissions  = set()         # permitted peer IPs
+        self.permissions  = {}            # permitted peer IP -> time the permission expires
         self.expiry       = time.monotonic() + lifetime
         self.first_packet = True          # True until the first packet is successfully forwarded
 
@@ -73,6 +77,14 @@ class Allocation:
 
     def refresh(self, lifetime):
         self.expiry = time.monotonic() + lifetime
+
+    def permit(self, peer_ip):
+        """Install the permission for this peer IP, or refresh it."""
+        self.permissions[peer_ip] = time.monotonic() + TURN_PERMISSION_LIFETIME
+
+    def is_permitted(self, peer_ip):
+        expiry = self.permissions.get(peer_ip)
+        return expiry is not None and time.monotonic() <= expiry
 
 
 # allocations keyed by (client_ip, client_port)
@@ -326,7 +338,7 @@ def _handle_create_permission_request(sock, data, addr):
     for peer_bytes in _get_attrs(attrs, ATTR_XOR_PEER_ADDRESS):
         peer_ip, _ = _decode_xor_addr(peer_bytes, tid)
         if peer_ip:
-            alloc.permissions.add(peer_ip)
+            alloc.permit(peer_ip)
             print("  Permission: %s may reach relay %s:%d" % (peer_ip, alloc.relay_host, alloc.relay_port), flush=True)
 
     sock.sendto(_build_response(MSG_CREATE_PERMISSION_SUCCESS, tid), addr)
@@ -349,7 +361,7 @@ def _handle_send_indication(data, addr):
     if peer_ip is None:
         return
 
-    if peer_ip not in alloc.permissions:
+    if not alloc.is_permitted(peer_ip):
         print("  Dropped Send to %s -- no permission" % peer_ip, flush=True)
         return
 
@@ -361,7 +373,7 @@ def _handle_relay_packet(relay_sock, payload, peer_addr):
     alloc = _relay_sock_map.get(relay_sock)
     if alloc is None:
         return
-    if peer_addr[0] not in alloc.permissions:
+    if not alloc.is_permitted(peer_addr[0]):
         print("  Dropped relay packet from %s:%d on relay port %d -- no permission (would forward to %s:%d)" % (peer_addr[0], peer_addr[1], alloc.relay_port, alloc.client_addr[0], alloc.client_addr[1]), flush=True)
         return
 
@@ -481,6 +493,8 @@ if __name__ == '__main__':
                         help='Extra one-way latency in milliseconds applied to all relayed packets (default: 0)')
     parser.add_argument('--allocation-lifetime', type=int, default=TURN_DEFAULT_LIFETIME, metavar='SEC',
                         help='TURN allocation lifetime in seconds (default: %d)' % TURN_DEFAULT_LIFETIME)
+    parser.add_argument('--permission-lifetime', type=int, default=TURN_PERMISSION_LIFETIME, metavar='SEC',
+                        help='TURN permission lifetime in seconds (default: %d)' % TURN_PERMISSION_LIFETIME)
     parser.add_argument('--username', default=None,
                         help='Require TURN long-term credential auth with this username')
     parser.add_argument('--password', default=None,
@@ -492,6 +506,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     _relay_latency_sec = args.relay_latency / 1000.0
     TURN_DEFAULT_LIFETIME = args.allocation_lifetime
+    TURN_PERMISSION_LIFETIME = args.permission_lifetime
     _g_challenge_only = args.challenge_only
     if args.username and args.password:
         _g_turn_realm    = args.realm

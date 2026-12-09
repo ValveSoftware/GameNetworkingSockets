@@ -2145,6 +2145,7 @@ void CSteamNetworkingICESession::STUNRequestCallback_RefreshAllocation( const Re
     pIntf->m_addrTURNServer.Clear();   // clears "discovery done" signal; re-allocation starts next tick
     pIntf->m_usecRefreshAfter  = 0;
     pIntf->m_nTURNPermissionRevision = 0;
+    pIntf->m_usecPermissionRefreshAfter = 0;
 
     // Re-allocation restarts at the first TURN server, which might not be the one that
     // issued our realm and nonce.  Start unauthenticated and get a fresh challenge.
@@ -2176,7 +2177,10 @@ void CSteamNetworkingICESession::Think_TURNMaintenance( SteamNetworkingMicroseco
         const std_vector<CIPAddress> &vecPermitted = bIsIPv4 ? m_vecTURNPermittedIPv4 : m_vecTURNPermittedIPv6;
         int nSessionRevision = bIsIPv4 ? m_nTURNPermissionRevisionIPv4 : m_nTURNPermissionRevisionIPv6;
 
-        if ( pIntf->m_nTURNPermissionRevision >= nSessionRevision || vecPermitted.empty() )
+        // Send CreatePermission when the list has changed, and also periodically to
+        // refresh the permissions we already hold, before the server expires them.
+        const bool bRefreshDue = pIntf->m_usecPermissionRefreshAfter != 0 && usecNow >= pIntf->m_usecPermissionRefreshAfter;
+        if ( ( pIntf->m_nTURNPermissionRevision >= nSessionRevision && !bRefreshDue ) || vecPermitted.empty() )
             continue;
 
         // Build one XOR-PEER-ADDRESS attribute per permitted IP.
@@ -2284,6 +2288,11 @@ void CSteamNetworkingICESession::STUNRequestCallback_CreatePermission( const Rec
     // If more IPs arrived while the request was in flight, the revision will still be
     // behind the session's current revision, and we'll send another CreatePermission.
     pIntf->m_nTURNPermissionRevision = info.m_pRequest->m_nTURNPermissionRevision;
+
+    // Permissions last 5 minutes (RFC 5766 section 8).  Refresh them after 4.
+    // If the refresh times out, this is left alone, so Think_TURNMaintenance
+    // will send it again on the next Think() sweep.
+    pIntf->m_usecPermissionRefreshAfter = info.m_usecNow + 240 * k_nMillion;
 }
 
 void CSteamNetworkingICESession::STUNRequestCallback_ServerReflexiveCandidate( const RecvSTUNPktInfo_t &info )
