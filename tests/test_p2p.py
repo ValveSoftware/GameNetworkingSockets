@@ -21,6 +21,7 @@ g_server_ready = threading.Event()
 g_stun_ready = threading.Event()
 g_turn_lan_ready = threading.Event()
 g_turn_challenge_only_ready = threading.Event()
+g_turn_stale_nonce_ready = threading.Event()
 g_server_startup_timeout = 30  # seconds.  Generous, because cold-starting a second Python interpreter on a Windows CI runner can take several seconds.
 g_spew_level = None
 g_p2p_rendezvous_level = None
@@ -388,6 +389,11 @@ _DEAD_SERVER = '%s:9999' % g_stun_ip
 # It uses a different realm from the shared server.
 _TURN_CHALLENGE_ONLY_PORT = 3480
 _TURN_CHALLENGE_ONLY_SERVER = '%s:%d' % ( g_stun_ip, _TURN_CHALLENGE_ONLY_PORT )
+
+# TURN server with short-lived allocations that replaces its nonce every few seconds,
+# so that every Refresh is first rejected with a 438 (Stale Nonce).
+_TURN_STALE_NONCE_PORT = 3481
+_TURN_STALE_NONCE_SERVER = '%s:%d' % ( g_stun_ip, _TURN_STALE_NONCE_PORT )
 
 
 def ClientServerExpectedFailureTest( server_extra_args=[], client_extra_args=[], ice_impl=1,
@@ -926,6 +932,24 @@ if not g_turn_challenge_only_ready.wait( timeout=g_server_startup_timeout ):
     stun.term()
     sys.exit(1)
 
+# Start a TURN server whose nonce goes stale between refreshes, for the stale nonce test.
+turn_stale_nonce = StartProcessInThread(
+    "turn_stale_nonce",
+    [
+        sys.executable, stun_server_script,
+        '--host', g_stun_ip, '--port', str(_TURN_STALE_NONCE_PORT),
+        '--username', _TURN_USERNAME, '--password', _TURN_PASSWORD,
+        '--allocation-lifetime', '10', '--nonce-lifetime', '3',
+    ],
+    ready_message="STUN/TURN server listening on", ready_event=g_turn_stale_nonce_ready )
+if not g_turn_stale_nonce_ready.wait( timeout=g_server_startup_timeout ):
+    print( "ERROR: Stale-nonce TURN server failed to start within %d seconds" % g_server_startup_timeout )
+    g_failed = True
+    turn_stale_nonce.term()
+    turn_challenge_only.term()
+    stun.term()
+    sys.exit(1)
+
 # Start the signaling server
 trivial_signaling_server = './trivial_signaling_server.py'
 if not os.path.exists( trivial_signaling_server ):
@@ -973,6 +997,25 @@ if not g_failed:
                       expected_route='relay', ice_impl=1,
                       expected_counters={ 'refresh_send': (2, None), 'allocate_send': (2, 2) },
                       timeout_sec=35 * g_repeat )
+
+# TURN stale nonce test.  This TURN server gives 10s allocations and replaces its nonce
+# every 3s, so each Refresh (every ~5s) carries a nonce that has gone stale.  The server
+# rejects it with a 438 that carries the new nonce, and the client must send the Refresh
+# again with that nonce.  If it does not, the allocation expires at ~10s and the connection
+# times out before the 500 ticks (~25s) are up.
+# refresh_send >= 6: at least three refreshes, each one sent twice.
+if not g_failed:
+    print( "=================================================================" )
+    print( "Test: TURN refresh with a stale nonce (symmetric NAT, 500 ticks)" )
+    print( "=================================================================" )
+    _stale_nonce_auth = [ '--turn-username', _TURN_USERNAME, '--turn-password', _TURN_PASSWORD ]
+    _stale_nonce_args = [ '--ticks', '500' ] + _stale_nonce_auth + _nat( _SRV_INT, _SRV_GW, 'symmetric' )
+    _stale_nonce_cli_args = [ '--ticks', '500' ] + _stale_nonce_auth + _nat( _CLI_INT, _CLI_GW, 'symmetric' )
+    ClientServerTest( _stale_nonce_args, _stale_nonce_cli_args,
+                      expected_route='relay', ice_impl=1,
+                      turn=_TURN_STALE_NONCE_SERVER,
+                      expected_counters={ 'refresh_send': (6, None), 'allocate_send': (2, 2) },
+                      timeout_sec=40 * g_repeat )
 
 # Real-network interop tests: native ICE <-> WebRTC ICE, with public STUN (stun.l.google.com).
 # Tests that the two implementations can discover each other and agree on a local path.
@@ -1030,6 +1073,7 @@ really_failed = g_failed
 signaling.term()
 stun.term()
 turn_challenge_only.term()
+turn_stale_nonce.term()
 if turn_lan is not None:
     turn_lan.term()
 

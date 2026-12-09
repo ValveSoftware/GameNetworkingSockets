@@ -108,6 +108,10 @@ namespace SteamNetworkingSocketsLib {
         std::string m_strTURNNonce;
         uint8 m_arrTURNKey[16] = {};
 
+        // Number of 438 (Stale Nonce) responses in a row.  We take the new nonce and
+        // send the request again, but give up if the server keeps rejecting it.
+        int m_nTURNStaleNonceCount = 0;
+
         // When to send the next TURN Refresh.  Zero means no active allocation.
         // Set to now + lifetime/2 when an Allocate or Refresh response is received.
         SteamNetworkingMicroseconds m_usecRefreshAfter = 0;

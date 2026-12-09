@@ -24,7 +24,9 @@ TURN_DEFAULT_LIFETIME = 600  # seconds (overridden by --allocation-lifetime)
 
 # Long-term credential auth (RFC 5766 §10).  None = no auth required.
 _g_turn_realm    = None
-_g_turn_nonce    = None  # random bytes, generated at startup; hex-encoded for wire
+_g_turn_nonce    = None  # random bytes, hex-encoded for wire
+_g_turn_nonce_lifetime = 0     # seconds; 0 = the nonce generated at startup never goes stale
+_g_turn_nonce_expiry   = 0.0   # time.monotonic() value at which the current nonce goes stale
 _g_turn_hmac_key = None  # MD5(username:realm:password)
 _g_challenge_only = False  # never answer an authenticated Allocate
 
@@ -136,17 +138,32 @@ def _build_response(msg_type, transaction_id, *attr_bytes):
 # Long-term credential auth (RFC 5766 §10)
 # ---------------------------------------------------------------------------
 
+def _current_nonce():
+    """Return the nonce that requests must carry right now.
+    With --nonce-lifetime, replace it first if it has gone stale."""
+    global _g_turn_nonce, _g_turn_nonce_expiry
+    if _g_turn_nonce_lifetime > 0 and time.monotonic() >= _g_turn_nonce_expiry:
+        _g_turn_nonce        = os.urandom(16).hex()
+        _g_turn_nonce_expiry = time.monotonic() + _g_turn_nonce_lifetime
+    return _g_turn_nonce
+
+
+def _build_auth_error_response(msg_error_type, transaction_id, code, reason):
+    """Build an error response with REALM and NONCE."""
+    realm_attr = _build_str_attr(ATTR_REALM, _g_turn_realm)
+    nonce_attr = _build_str_attr(ATTR_NONCE, _current_nonce())
+    error_attr = _build_error_attr(code, reason)
+    return _build_response(msg_error_type, transaction_id, error_attr, realm_attr, nonce_attr)
+
+
 def _build_401_response(msg_error_type, transaction_id):
     """Build a 401 Unauthorized response with REALM and NONCE."""
-    realm_attr = _build_str_attr(ATTR_REALM, _g_turn_realm)
-    nonce_attr = _build_str_attr(ATTR_NONCE, _g_turn_nonce)
-    error_attr = _build_error_attr(401, b'Unauthorized')
-    return _build_response(msg_error_type, transaction_id, error_attr, realm_attr, nonce_attr)
+    return _build_auth_error_response(msg_error_type, transaction_id, 401, b'Unauthorized')
 
 
 def _check_turn_auth(sock, data, attrs, tid, client_addr, msg_error_type):
     """Return True if auth is not required or credentials are valid.
-    Send a 401 and return False otherwise."""
+    Send a 401 or a 438 and return False otherwise."""
     if _g_turn_hmac_key is None:
         return True
 
@@ -166,6 +183,13 @@ def _check_turn_auth(sock, data, attrs, tid, client_addr, msg_error_type):
 
     if username_bytes is None or realm_bytes is None or nonce_bytes is None or mi_pos is None:
         sock.sendto(_build_401_response(msg_error_type, tid), client_addr)
+        return False
+
+    # RFC 5389 §10.2.2: a request with a nonce that is no longer valid gets a 438,
+    # which carries the new nonce.
+    if nonce_bytes.decode('utf-8', 'replace') != _current_nonce():
+        print("Stale nonce from %s:%d" % (client_addr[0], client_addr[1]), flush=True)
+        sock.sendto(_build_auth_error_response(msg_error_type, tid, 438, b'Stale Nonce'), client_addr)
         return False
 
     # RFC 5389 §15.4: HMAC covers the STUN message up to (not including) the
@@ -487,6 +511,8 @@ if __name__ == '__main__':
                         help='TURN long-term credential password (requires --username)')
     parser.add_argument('--realm', default='steamgaming.local',
                         help='TURN auth realm (default: steamgaming.local)')
+    parser.add_argument('--nonce-lifetime', type=int, default=0, metavar='SEC',
+                        help='Replace the TURN auth nonce every SEC seconds and answer requests that carry an old one with 438 (default: 0 = never)')
     parser.add_argument('--challenge-only', action='store_true',
                         help='Send 401 challenges, but never answer an authenticated Allocate')
     args = parser.parse_args()
@@ -496,6 +522,8 @@ if __name__ == '__main__':
     if args.username and args.password:
         _g_turn_realm    = args.realm
         _g_turn_nonce    = os.urandom(16).hex()
+        _g_turn_nonce_lifetime = args.nonce_lifetime
+        _g_turn_nonce_expiry   = time.monotonic() + _g_turn_nonce_lifetime
         _g_turn_hmac_key = hashlib.md5(('%s:%s:%s' % (args.username, args.realm, args.password)).encode('utf-8')).digest()
         print("TURN auth enabled: user=%s realm=%s" % (args.username, args.realm), flush=True)
     run(args.host, args.host6, args.port)
