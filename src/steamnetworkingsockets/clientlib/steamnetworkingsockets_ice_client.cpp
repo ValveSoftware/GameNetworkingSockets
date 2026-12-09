@@ -2108,6 +2108,38 @@ void CSteamNetworkingICESession::STUNRequestCallback_AllocateRelay( const RecvST
     pIntf->QueueAllocateRequest( m_vecTURNServers[nNextTURNServerIdx], &CSteamNetworkingICESession::STUNRequestCallback_AllocateRelay, m_nEncoding );
 }
 
+// Check if a response from the TURN server is a 438 (Stale Nonce) error.  The nonce we
+// were using has expired, and the response carries a new one (RFC 5389 section 10.2.3).
+// If so, save the new nonce and return true, and the caller should send the request again.
+// Returns false for any other response, or if the server has rejected several nonces in a row.
+static bool BCheckStaleNonce( ICESessionInterface *pIntf, const RecvSTUNPktInfo_t &info )
+{
+    const STUNAttribute *pErrorAttr = FindAttributeOfType( info.m_pAttributes, info.m_nAttributes, k_nSTUN_Attr_ErrorCode );
+    if ( pErrorAttr == nullptr || pErrorAttr->m_nLength < 4 )
+        return false;
+    const uint8 *pErrBytes = reinterpret_cast<const uint8*>( pErrorAttr->m_pData );
+    int nErrorCode = pErrBytes[2] * 100 + pErrBytes[3];
+    if ( nErrorCode != 438 )
+        return false;
+
+    const STUNAttribute *pNonceAttr = FindAttributeOfType( info.m_pAttributes, info.m_nAttributes, k_nSTUN_Attr_Nonce );
+    if ( pNonceAttr == nullptr || pNonceAttr->m_nLength == 0 )
+        return false;
+
+    // A nonce that has just been issued should be accepted.  Don't retry forever.
+    const int k_nMaxStaleNonceRetries = 3;
+    if ( pIntf->m_nTURNStaleNonceCount >= k_nMaxStaleNonceRetries )
+        return false;
+    ++pIntf->m_nTURNStaleNonceCount;
+
+    pIntf->m_strTURNNonce.assign( reinterpret_cast<const char*>( pNonceAttr->m_pData ), pNonceAttr->m_nLength );
+
+    SpewVerboseGroup( GlobalConfig::LogLevel_P2PRendezvous.Get(),
+        "ICE: TURN server %s sent 438 (stale nonce), retrying with the new nonce.\n",
+        CUtlNetAdrRender( info.m_pRequest->m_remoteAddr ).String() );
+    return true;
+}
+
 void CSteamNetworkingICESession::STUNRequestCallback_RefreshAllocation( const RecvSTUNPktInfo_t &info )
 {
     ICESessionInterface * const pIntf = info.m_pRequest->m_pInterface;
@@ -2121,6 +2153,13 @@ void CSteamNetworkingICESession::STUNRequestCallback_RefreshAllocation( const Re
         {
             SteamNetworkingMicroseconds usecLifetime = (SteamNetworkingMicroseconds)ntohl( pLifetimeAttr->m_pData[0] ) * k_nMillion;
             pIntf->m_usecRefreshAfter = info.m_usecNow + usecLifetime / 2;
+            pIntf->m_nTURNStaleNonceCount = 0;
+        }
+        else if ( BCheckStaleNonce( pIntf, info ) )
+        {
+            // The allocation was not refreshed.  Send the Refresh again right away,
+            // using the new nonce.
+            pIntf->m_usecRefreshAfter = info.m_usecNow;
         }
         return;
     }
@@ -2150,6 +2189,7 @@ void CSteamNetworkingICESession::STUNRequestCallback_RefreshAllocation( const Re
     // issued our realm and nonce.  Start unauthenticated and get a fresh challenge.
     pIntf->m_strTURNRealm.clear();
     pIntf->m_strTURNNonce.clear();
+    pIntf->m_nTURNStaleNonceCount = 0;
 
     // Leave m_bRelayFailed = false so Think_DiscoverRelayCandidate retries.
 }
@@ -2279,6 +2319,14 @@ void CSteamNetworkingICESession::STUNRequestCallback_CreatePermission( const Rec
         // will retry on the next Think() sweep.
         return;
     }
+
+    if ( BCheckStaleNonce( pIntf, info ) )
+    {
+        // The permissions were not installed.  Same as a timeout: leave the revision
+        // alone, and Think_TURNMaintenance will retry, using the new nonce.
+        return;
+    }
+    pIntf->m_nTURNStaleNonceCount = 0;
 
     // Advance to the revision that was current when we sent this request.
     // If more IPs arrived while the request was in flight, the revision will still be
