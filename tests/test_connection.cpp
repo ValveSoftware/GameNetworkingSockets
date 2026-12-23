@@ -664,6 +664,22 @@ void Test_identity()
 		assert( id2.ParseString( tempBuf ) );
 		assert( strcmp( id2.GetGenericString(), pszTempGenStr ) == 0 );
 	}
+
+	{
+		const uint8 tempBytes[] = { 0x00, 0x1f, 0xa0, 0xff };
+		assert( id1.SetGenericBytes( tempBytes, sizeof(tempBytes) ) );
+		id1.ToString( tempBuf, sizeof(tempBuf ) );
+		assert( strcmp( tempBuf, "gen:001fa0ff" ) == 0 );
+		assert( id2.ParseString( tempBuf ) );
+		assert( id1 == id2 );
+		assert( id2.ParseString( "gen:001FA0FF" ) );
+		assert( id1 == id2 );
+
+		// Every character must be a hex digit
+		const char *const pszInvalid[] = { "gen:", "gen:123", "gen:zz", "gen:1z", "gen: 1", "gen:  12", "gen:-1", "gen:+1", "gen:0x12" };
+		for ( const char *psz: pszInvalid )
+			assert( !id2.ParseString( psz ) );
+	}
 }
 
 void Test_lane_quick_queueanddrain()
