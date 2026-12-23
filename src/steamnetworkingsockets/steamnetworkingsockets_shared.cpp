@@ -1,6 +1,7 @@
 //========== Copyright (c) Valve Corporation. All Rights Reserved. ============
 
 #include <atomic>
+#include <ctype.h>
 #include <tier1/utlbuffer.h>
 #include "steamnetworkingsockets_internal.h"
 #include "../tier1/ipv6text.h"
@@ -345,6 +346,9 @@ STEAMNETWORKINGSOCKETS_INTERFACE bool SteamNetworkingIdentity_ParseString( Steam
 			return false;
 		for ( size_t i = 0 ; i < nBytes ; ++i )
 		{
+			// sscanf alone would also accept whitespace, a sign, or a single digit
+			if ( !isxdigit( (unsigned char)pszStr[0] ) || !isxdigit( (unsigned char)pszStr[1] ) )
+				return false;
 			unsigned x;
 			if ( sscanf( pszStr, "%2x", &x ) != 1 )
 				return false;
