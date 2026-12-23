@@ -181,13 +181,13 @@ int ClassifyIP( const SteamNetworkingIPAddr &ip )
 bool IsRouteToAddressProbablyLocal( netadr_t addr )
 {
 	int nClassify = ClassifyIP( addr );
-	if ( nClassify & k_nIPClassify_Public )
-		return false;  // public internet (real or mock-simulated) is never local
+	if ( ( nClassify & k_nIPClassify_Mock ) && ( nClassify & k_nIPClassify_Public ) )
+		return false;  // The simulated public internet is never local
 	if ( nClassify & ( k_nIPClassify_LAN | k_nIPClassify_Localhost ) )
 		return true;
 
-	// ClassifyIP returned 0 (unrecognised address in mock mode, or invalid type).
-	// Fall through to the OS-level check for real addresses.
+	// A real public address might still be on our local network.
+	// Fall through to the OS-level check.
 
 	// Assume that if we are able to send to any "reserved" route, that is is local.
 	// Note that this will be true for VPNs, too!
