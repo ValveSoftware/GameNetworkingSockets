@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <string>
 
+#include <tier1/netadr.h>
 #include <tier1/utlbuffer.h>
 #include <crypto.h>
 #include <crypto_25519.h>
@@ -823,6 +824,34 @@ void TestSymmetricAuthCryptoPerf()
 	printf( "\tSymmetric GCM decrypt (big):\t\t%f MB/sec (%d iterations)\n", dRateLargeDecrypt, k_cIterations );
 }
 
+void TestReservedAddresses()
+{
+	static const struct { const char *m_pszAddr; bool m_bReserved; } k_cases[] =
+	{
+		{ "10.1.2.3", true },
+		{ "172.16.0.1", true },
+		{ "172.32.0.1", false },
+		{ "192.167.255.255", false },
+		{ "192.168.0.1", true },
+		{ "192.169.0.1", false },
+		{ "192.255.0.1", false },
+		{ "::ffff:192.169.0.1", false },
+		{ "fbff::1", false },
+		{ "fc00::1", true },
+		{ "fdff::1", true },
+		{ "fe00::1", false },
+		{ "fe80::1", true },
+		{ "ff02::1", false },
+		{ "2001:db8::1", false },
+	};
+	for ( const auto &c: k_cases )
+	{
+		CIPAddress addr;
+		CHECK( addr.SetFromString( c.m_pszAddr ) );
+		CHECK_EQUAL( addr.IsReservedAdr(), c.m_bReserved );
+	}
+}
+
 bool chdir_to_bindir()
 {
 #ifdef LINUX
@@ -850,6 +879,7 @@ int main()
 
 	CCrypto::Init();
 
+	TestReservedAddresses();
 	TestCryptoEncoding();
 	TestSHA256();
 	TestMD5();

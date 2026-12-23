@@ -91,7 +91,7 @@ bool CIPAddress::IsReservedAdr () const
 				(m_IPv4Bytes.b1 == 127) ||									// 127.x.x.x 
 				(m_IPv4Bytes.b1 == 169 && m_IPv4Bytes.b2 == 254) ||			// 169.254.x.x is link-local ipv4
 				(m_IPv4Bytes.b1 == 172 && m_IPv4Bytes.b2 >= 16 && m_IPv4Bytes.b2 <= 31) ||	// 172.16.x.x  - 172.31.x.x 
-				(m_IPv4Bytes.b1 == 192 && m_IPv4Bytes.b2 >= 168) ) 					// 192.168.x.x
+				(m_IPv4Bytes.b1 == 192 && m_IPv4Bytes.b2 == 168) ) 					// 192.168.x.x
 			{
 				return true;
 			}
@@ -103,7 +103,7 @@ bool CIPAddress::IsReservedAdr () const
 		case k_EIPTypeV6:
 			// Private addresses, fc00::/7
 			// Range is fc00:: to fdff:ffff:etc
-			if ( m_rgubIPv6[0] >= 0xFC && m_rgubIPv6[1] <= 0xFD )
+			if ( m_rgubIPv6[0] >= 0xFC && m_rgubIPv6[0] <= 0xFD )
 			{
 				return true;
 			}
