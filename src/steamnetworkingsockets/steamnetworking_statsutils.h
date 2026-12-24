@@ -483,9 +483,9 @@ struct SequencedPacketCounters
 	{
 		m_nRecv += x.m_nRecv;
 		m_nDropped += x.m_nDropped;
-		m_nOutOfOrder += m_nOutOfOrder;
+		m_nOutOfOrder += x.m_nOutOfOrder;
 		m_nOutOfOrderCorrected += x.m_nOutOfOrderCorrected;
-		m_nLurch += m_nLurch;
+		m_nLurch += x.m_nLurch;
 		m_nDuplicate += x.m_nDuplicate;
 		m_usecMaxJitter = std::max( m_usecMaxJitter, x.m_usecMaxJitter );
 	}
@@ -734,7 +734,7 @@ struct LinkStatsTrackerBase
 		// Most of the time this is called when we have heard from the peer recently
 		if ( likely( m_usecTimeLastRecv + k_usecKeepAliveIntervalActive > usecNow ) )
 			return false;
-		if ( m_usecInFlightReplyTimeout == 0 )
+		if ( m_usecInFlightReplyTimeout != 0 )
 			return false; // already tracking some other message for which we expect a reply (and which would confirm that the connection is alive)
 		if ( likely( m_eActivityLevel == ELinkActivityLevel::Active ) )
 			return true;
