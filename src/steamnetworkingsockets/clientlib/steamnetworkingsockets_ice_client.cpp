@@ -2465,31 +2465,46 @@ void CSteamNetworkingICESession::Think_TestPeerConnectivity()
 
     if ( pPairToCheck == nullptr )
     {
-        std_vector< const char * > vecFoundationsUsed;
+        // RFC 8445 sec 6.1.2.6: a pair's foundation combines both the local and remote
+        // candidate foundations, so host and relay pairs (or pairs from different local
+        // interfaces) to the same remote candidate do not block each other.
+        struct PairFoundation
+        {
+            const ICESessionInterface *m_pInterface;
+            netadr_t m_addrTURNServer; // invalid for host candidates
+            const char *m_pszRemoteFoundation;
+        };
+        std_vector< PairFoundation > vecFoundationsUsed;
         for ( ICECandidatePair *pCandidatePair : m_vecCandidatePairs )
         {
-			const char *pszFoundation = pCandidatePair->m_remoteCandidate.m_sFoundation.c_str();
+            const PairFoundation foundation = {
+                pCandidatePair->m_localCandidate.m_pInterface,
+                pCandidatePair->m_localCandidate.m_addrTURNServer,
+                pCandidatePair->m_remoteCandidate.m_sFoundation.c_str()
+            };
             if ( pCandidatePair->m_nState == kICECandidatePairState_InProgress )
             {
-                vecFoundationsUsed.push_back( pszFoundation );
+                vecFoundationsUsed.push_back( foundation );
                 continue;
             }
             if ( pCandidatePair->m_nState != kICECandidatePairState_Frozen )
                 continue;
 
-			bool bFound = false;
-			for ( const char *pszUsed: vecFoundationsUsed )
-			{
-				if ( V_stricmp( pszUsed, pszFoundation ) == 0 )
-				{
-					bFound = true;
-					break;
-				}
-			}
-			if ( bFound )
-				continue;
+            bool bFound = false;
+            for ( const PairFoundation &used : vecFoundationsUsed )
+            {
+                if ( used.m_pInterface == foundation.m_pInterface
+                    && used.m_addrTURNServer == foundation.m_addrTURNServer
+                    && V_stricmp( used.m_pszRemoteFoundation, foundation.m_pszRemoteFoundation ) == 0 )
+                {
+                    bFound = true;
+                    break;
+                }
+            }
+            if ( bFound )
+                continue;
 
-            vecFoundationsUsed.push_back( pszFoundation );
+            vecFoundationsUsed.push_back( foundation );
             pCandidatePair->m_nState = kICECandidatePairState_Waiting;
             if ( pPairToCheck == nullptr )
                 pPairToCheck = pCandidatePair;
