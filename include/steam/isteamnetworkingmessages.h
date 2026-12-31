@@ -56,7 +56,7 @@ public:
 	/// Otherwise, small integers are the most efficient.
 	///
 	/// It is guaranteed that reliable messages to the same host on the same channel
-	/// will be be received by the remote host (if they are received at all) exactly once,
+	/// will be received by the remote host (if they are received at all) exactly once,
 	/// and in the same order that they were sent.
 	///
 	/// NO other order guarantees exist!  In particular, unreliable messages may be dropped,

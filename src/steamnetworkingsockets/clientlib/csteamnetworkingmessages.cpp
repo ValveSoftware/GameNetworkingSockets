@@ -92,7 +92,7 @@ bool CMessagesEndPoint::BInit()
 
 	if ( m_steamNetworkingSockets.m_mapMessagesEndpointByVirtualPort.HasElement( m_nLocalVirtualPort ) )
 	{
-		AssertMsg( false, "Tried to create multiple messages endopints on vport %d", m_nLocalVirtualPort );
+		AssertMsg( false, "Tried to create multiple messages endpoints on vport %d", m_nLocalVirtualPort );
 		return false;
 	}
 

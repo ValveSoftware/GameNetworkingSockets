@@ -175,7 +175,7 @@ public:
 
 	//
 	// List of Valve data centers, and ping times to them.  This might
-	// be useful to you if you are use our hosting, or just need to measure
+	// be useful to you if you are using our hosting, or just need to measure
 	// latency to a cloud data center where we are running relays.
 	//
 

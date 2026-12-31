@@ -169,7 +169,7 @@ a count of packets being acked, and a count of packets that have not (yet) been 
 The ACKs for a block are for newer (greater numbered) packets, and the NACKed
 range in the same block is for the older packets.
 
-Each ack block is encoded as as follows:
+Each ack block is encoded as follows:
 
     aaaannnn [num_ack] [num_nack]
 

@@ -210,7 +210,7 @@ public:
 	/// don't understand this!
 	///
 	/// If any incoming messages for this connection are queued, the userdata
-	/// field is updated, so that when when you receive messages (e.g. with
+	/// field is updated, so that when you receive messages (e.g. with
 	/// ReceiveMessagesOnConnection), they will always have the very latest
 	/// userdata.  So the tricky race conditions that can happen with callbacks
 	/// do not apply to retrieving messages.
@@ -429,7 +429,7 @@ public:
 	/// Each lane also is assigned a weight, which controls the approximate proportion
 	/// of the bandwidth that will be consumed by the lane, relative to other lanes
 	/// of the same priority.  (This is assuming the lane stays busy.  An idle lane
-	/// does not build up "credits" to be be spent once a message is queued.)
+	/// does not build up "credits" to be spent once a message is queued.)
 	/// This value is only meaningful as a proportion, relative to other lanes with
 	/// the same priority.  For lanes with different priorities, the strict priority
 	/// order will prevail, and their weights relative to each other are not relevant.

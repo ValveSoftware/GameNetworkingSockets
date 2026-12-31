@@ -154,7 +154,7 @@ void CConnectionTransportP2PICE_WebRTC::UpdateRoute()
 		else if ( netadrRemote.IsValid() && IsRouteToAddressProbablyLocal( netadrRemote ) )
 		{
 			m_eCurrentRouteKind = k_ESteamNetTransport_UDPProbablyLocal;
-			SpewMsgGroup( LogLevel_P2PRendezvous(), "[%s] ICE route proably local to %s (based on remote address)\n", ConnectionDescription(), szRemoteAddress );
+			SpewMsgGroup( LogLevel_P2PRendezvous(), "[%s] ICE route probably local to %s (based on remote address)\n", ConnectionDescription(), szRemoteAddress );
 		}
 		else if ( ( eLocalCandidate & k_EICECandidate_Any_HostPrivate ) && ( eRemoteCandidate & k_EICECandidate_Any_HostPrivate ) )
 		{
