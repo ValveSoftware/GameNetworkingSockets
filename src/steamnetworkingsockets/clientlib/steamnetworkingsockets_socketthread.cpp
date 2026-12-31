@@ -4320,7 +4320,7 @@ STEAMNETWORKINGSOCKETS_INTERFACE void SteamNetworkingSockets_SetManualPollMode( 
 		// Thread is active.  Should it be?
 		if ( s_nLowLevelSupportRefCount.load(std::memory_order_acquire) <= 0 || s_bManualPollMode )
 		{
-			SpewMsg( "Service thread is running, and manual poll mode actiavted.  Stopping service thread.\n" );
+			SpewMsg( "Service thread is running, and manual poll mode activated.  Stopping service thread.\n" );
 			StopServiceThread();
 		}
 	}

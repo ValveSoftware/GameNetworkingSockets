@@ -605,7 +605,7 @@ CSteamNetworkConnectionBase::~CSteamNetworkConnectionBase()
 		int idx = g_mapConnections.Find( uint16( m_hConnectionSelf ) );
 		if ( idx == g_mapConnections.InvalidIndex() || g_mapConnections[ idx ] != this )
 		{
-			AssertMsg( false, "Connection list bookeeping corruption" );
+			AssertMsg( false, "Connection list bookkeeping corruption" );
 			FOR_EACH_HASHMAP( g_mapConnections, i )
 			{
 				if ( g_mapConnections[i] == this )
@@ -2296,7 +2296,7 @@ EResult CSteamNetworkConnectionBase::APIAcceptConnection()
 	// Should only be called for connections initiated remotely
 	if ( !m_bConnectionInitiatedRemotely )
 	{
-		SpewError( "[%s] Should not be trying to acccept this connection, it was not initiated remotely.", GetDescription() );
+		SpewError( "[%s] Should not be trying to accept this connection, it was not initiated remotely.", GetDescription() );
 		return k_EResultInvalidParam;
 	}
 

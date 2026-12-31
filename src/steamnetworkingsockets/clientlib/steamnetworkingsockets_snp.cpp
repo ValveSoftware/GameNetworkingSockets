@@ -738,7 +738,7 @@ bool CSteamNetworkConnectionBase::ProcessPlainTextDataChunk( int usecTimeSinceLa
 		/* Check per-packet segment limit */ \
 		if ( unlikely( nSegmentLimitRemaining <= 0 ) ) \
 		{ \
-			SpewWarningRateLimited( ctx.m_usecNow, "[%s] too many segments, aborting packert decode\n", GetDescription() ); \
+			SpewWarningRateLimited( ctx.m_usecNow, "[%s] too many segments, aborting packet decode\n", GetDescription() ); \
 			bInhibitMarkReceived = true; \
 			break; \
 		} \
@@ -1164,7 +1164,7 @@ bool CSteamNetworkConnectionBase::ProcessPlainTextDataChunk( int usecTimeSinceLa
 				{
 					// This can happen if you break one side in the debugger
 					// for a long time.  Just discard the packet.
-					SpewWarningRateLimited( usecNow, "SNP decode ack latest pktnum %lld (%llx mod %llx), but next outoing packet is %lld (%llx)\n",
+					SpewWarningRateLimited( usecNow, "SNP decode ack latest pktnum %lld (%llx mod %llx), but next outgoing packet is %lld (%llx)\n",
 						(long long)nLatestRecvSeqNum, (unsigned long long)nLowerBits, (unsigned long long)( nMask+1 ),
 						(long long)m_statsEndToEnd.m_nNextSendSequenceNumber, (unsigned long long)m_statsEndToEnd.m_nNextSendSequenceNumber
 					);

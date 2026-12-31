@@ -1363,7 +1363,7 @@ bool CConnectionTransportUDP::SendPacketGather( int nChunks, const iovec *pChunk
 	// Safety
 	if ( !m_pSocket )
 	{
-		AssertMsg( false, "Attemt to send packet, but socket has been closed!" );
+		AssertMsg( false, "Attempt to send packet, but socket has been closed!" );
 		return false;
 	}
 

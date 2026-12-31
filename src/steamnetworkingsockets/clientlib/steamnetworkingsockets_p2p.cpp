@@ -1754,7 +1754,7 @@ bool CSteamNetworkConnectionP2P::SetRendezvousCommonFieldsAndSendSignal( CMsgSte
 						break;
 					if ( pMsgSend->SNPSend_IsReliable() )
 					{
-						AssertMsg( false, "[%s] Reliable messages can't be send in signals!", GetDescription() );
+						AssertMsg( false, "[%s] Reliable messages can't be sent in signals!", GetDescription() );
 						break;
 					}
 					if ( pMsgSend->m_cbSize > cbRemaining )

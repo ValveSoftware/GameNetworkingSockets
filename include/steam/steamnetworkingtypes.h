@@ -583,9 +583,9 @@ enum ESteamNetConnectionEnd
 		// (Probably the code you are running is too old.)
 		k_ESteamNetConnectionEnd_Remote_BadProtocolVersion = 4006,
 
-		// NAT punch failed failed because we never received any public
+		// NAT punch failed because we never received any public
 		// addresses from the remote host.  (But we did receive some
-		// signals form them.)
+		// signals from them.)
 		//
 		// If relay fallback is available (it always is on Steam), then
 		// this is only used internally and will not be returned as a high
@@ -1328,7 +1328,7 @@ enum ESteamNetworkingConfigValue
 	/// matter if the callback has not been consumed by the app.  Thus, application
 	/// code that makes use of symmetric connections must be aware that, when processing a
 	/// SteamNetConnectionStatusChangedCallback_t for an incoming connection, the
-	/// m_hConn may refer to a new connection that the app has has not
+	/// m_hConn may refer to a new connection that the app has not
 	/// seen before (the usual case), but it may also refer to a connection that
 	/// has already been accepted implicitly through a call to Connect()!  In this
 	/// case, AcceptConnection() will return k_EResultDuplicateRequest.
@@ -1504,9 +1504,9 @@ enum ESteamNetworkingConfigValue
 	// processing packet 105 when the most recent one was 103.  104 might have dropped,
 	// but there is also a chance that packets are simply being reordered.  It is very
 	// common on certain types of connections for packet 104 to arrive very soon after 105,
-	// especially if 104 was large and 104 was small.  In this case, when we see packet 105
+	// especially if 104 was large and 105 was small.  In this case, when we see packet 105
 	// we will shunt it aside and pend it, in the hopes of seeing 104 soon after.  If 104
-	// arrives before the a timeout occurs, then we can deliver the packets in order to the
+	// arrives before the timeout occurs, then we can deliver the packets in order to the
 	// remainder of packet processing, and we will record this as a "correctable" out-of-order
 	// situation.  If the timer expires, then we will process packet 105, and assume for now
 	// that 104 has dropped.  (If 104 later arrives, we will process it, but that will be
@@ -1550,7 +1550,7 @@ enum ESteamNetworkingConfigValue
 	///
 	/// For example:
 	///
-	/// exterm void MyStatusChangedFunc( SteamNetConnectionStatusChangedCallback_t *info );
+	/// extern void MyStatusChangedFunc( SteamNetConnectionStatusChangedCallback_t *info );
 	/// SteamNetworkingConfigValue_t opt; opt.SetPtr( k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged, MyStatusChangedFunc );
 	/// SteamNetworkingIPAddr localAddress; localAddress.Clear();
 	/// HSteamListenSocket hListenSock = SteamNetworkingSockets()->CreateListenSocketIP( localAddress, 1, &opt );
