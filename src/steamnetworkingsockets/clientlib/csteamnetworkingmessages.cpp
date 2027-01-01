@@ -598,7 +598,7 @@ bool CSteamNetworkingMessages::CloseChannelWithUser( const SteamNetworkingIdenti
 		}
 		else
 		{
-			ppMsg = &pMsg->m_links.m_pPrev;
+			ppMsg = &pMsg->m_links.m_pNext;
 		}
 	}
 	g_lockAllRecvMessageQueues.unlock();
